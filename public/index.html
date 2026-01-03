@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>AWS Resim Boyutlandırma Paneli</title>
+    <style>
+        
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; color: #333; margin: 0; padding: 50px; }
+        .main-card { background: white; max-width: 500px; margin: 0 auto; padding: 30px; border-radius: 10px; border: 1px solid #ddd; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h2 { color: #1a73e8; text-align: center; }
+        .upload-section { margin: 20px 0; padding: 20px; border: 2px solid #e0e0e0; border-radius: 8px; text-align: center; }
+        input[type="file"] { margin-bottom: 15px; }
+        button { background-color: #1a73e8; color: white; border: none; padding: 12px 25px; border-radius: 5px; cursor: pointer; width: 100%; font-size: 16px; }
+        button:hover { background-color: #1557b0; }
+        button:disabled { background-color: #ccc; }
+        #statusMessage { margin-top: 15px; font-size: 14px; text-align: center; color: #666; }
+        
+        
+        .result-box { margin-top: 30px; display: none; padding: 15px; background-color: #e8f0fe; border-radius: 8px; text-align: center; }
+        .result-box img { max-width: 150px; border: 3px solid white; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+    </style>
+</head>
+<body>
+
+    <div class="main-card">
+        <h2>AWS Image Resizer</h2>
+        <p style="font-size: 13px; text-align: center;">Node.js ve Lambda kullanarak resmi 128x128 boyutuna indirger.</p>
+
+        <div class="upload-section">
+            <input type="file" id="imageInput" accept="image/*"><br>
+            <button id="actionBtn" onclick="handleUpload()">Resmi Yükle ve Küçült</button>
+        </div>
+
+        <div id="statusMessage">Hazır. Lütfen bir dosya seçin.</div>
+
+        <div id="resultArea" class="result-box">
+            <p><strong>Küçük Resim Oluşturuldu:</strong></p>
+            <img id="previewImg" src="" alt="Thumbnail">
+            <p><a id="fullLink" href="#" target="_blank" style="color: #1a73e8; font-size: 12px;">Yeni sekmede aç</a></p>
+        </div>
+    </div>
+
+
+
+    
+    <script>
+        async function handleUpload() {
+            const fileInput = document.getElementById('imageInput');
+            const actionBtn = document.getElementById('actionBtn');
+            const statusMessage = document.getElementById('statusMessage');
+            const resultArea = document.getElementById('resultArea');
+            const previewImg = document.getElementById('previewImg');
+
+            if (!fileInput.files[0]) return alert("Dosya seçmediniz!");
+
+            const file = fileInput.files[0];
+            
+            // UI ya güncelleme ver
+            actionBtn.disabled = true;
+            statusMessage.innerText = "yükleme adresi alınıyor...";
+            resultArea.style.display = "none";
+
+            try {
+                //1- Backendden gelen kısım
+                const response = await fetch(`/get-upload-url?file=${file.name}&type=${file.type}`);
+                const data = await response.json();
+                
+                statusMessage.innerText = " Dosya S3 Bucket'a gönderiliyor...";
+
+                //2- S3 bucketa doğrudan yükle 
+                await fetch(data.url, {
+                    method: 'PUT',
+                    body: file,
+                    headers: { 'Content-Type': file.type }
+                });
+
+                statusMessage.innerText = " Lambda çalışıyor, görsel bekleniyor...";
+
+                //3- lambdayı bekle
+                checkForResult(file.name);
+
+            } catch (err) {
+                statusMessage.innerText = "Hata oluştu: " + err.message;
+                actionBtn.disabled = false;
+            }
+        }
+
+        function checkForResult(fileName) {
+            const statusMessage = document.getElementById('statusMessage');
+            const resultArea = document.getElementById('resultArea');
+            const previewImg = document.getElementById('previewImg');
+            const fullLink = document.getElementById('fullLink');
+            const actionBtn = document.getElementById('actionBtn');
+
+            // S3 bucketın yeri (url olarak yani)
+            const thumbUrl = `https://resim-onizleme-herrdemirel.s3.eu-north-1.amazonaws.com/thumb-${fileName}`;
+            
+            let count = 0;
+            const timer = setInterval(async () => {
+                count++;
+                //S3te dosya var mı diye kontrol
+                const check = await fetch(thumbUrl, { method: 'HEAD' });
+
+                if (check.ok) {
+                    clearInterval(timer);
+                    previewImg.src = thumbUrl;
+                    fullLink.href = thumbUrl;
+                    resultArea.style.display = "block";
+                    statusMessage.innerText = "İşlem başarıyla tamamlandı!";
+                    actionBtn.disabled = false;
+                }
+
+                if (count > 15) { //30 saniye süre ver 
+                    clearInterval(timer);
+                    statusMessage.innerText = "Zaman aşımı: Lambda biraz yavaş kaldı.";
+                    actionBtn.disabled = false;
+                }
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
